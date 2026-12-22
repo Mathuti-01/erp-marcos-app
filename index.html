@@ -134,6 +134,12 @@ td.r,th.r{white-space:nowrap}.btn{white-space:nowrap}
 
 /* usuário de visualização: esconde os botões de lançar e alterar (o banco também recusa) */
 .so-leitura .btn.p,.so-leitura .btn.az,.so-leitura .mn,.so-leitura .lote,.so-leitura [data-a=partNova],.so-leitura [data-a=acordoEditar],.so-leitura [data-a=acoEncerrar],.so-leitura [data-a=cadEditar],.so-leitura [data-a=empTirar],.so-leitura [data-a=empPor],.so-leitura [data-a=orcEditar],.so-leitura [data-a=btgAutorizar],.so-leitura [data-a=btgBuscar]{display:none!important}
+
+/* menu em grupos e tela de dívidas */
+.navg{font:600 10.5px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8FA3C4;padding:14px 12px 4px}
+.dv{border-top:1px solid #EEF1F6;padding:14px 0 6px;margin-top:12px}.dv details{margin-top:6px}
+.dvn{display:flex;gap:18px;flex-wrap:wrap}.dvn div{min-width:86px}.dvn span{display:block;font-size:11.5px}.dvn b{display:block;font-size:14px;white-space:nowrap}
+@media (max-width:760px){.navg{display:none}.dvn{gap:12px}.dvn div{min-width:calc(33% - 12px)}}
 </style>
 </head>
 <body>
@@ -211,7 +217,7 @@ const TELAS = [['inicio', 'Início'], ['financeiro', 'Contas a pagar e receber']
 function layout(corpo) {
   const nPend = D ? D.a_classificar.length : 0;
   return `<div class="lay"><nav aria-label="Menu"><div style="padding:0 12px 16px"><div style="font-size:18px;font-weight:700">ERP Marcos</div><div class="m">${D && D.empresas.some(e => /teste/i.test(e.razao_social)) ? 'dados fictícios de teste' : ''}</div></div>
-  ${TELAS.map(([id, nome]) => `<button data-a="ir" data-t="${id}" class="${S.tela === id ? 'on' : ''}"><span>${nome}</span>${id === 'conciliacao' && nPend ? `<span class="chip" style="background:#FBE9DC;color:#8A3F0C">${nPend}</span>` : ''}</button>`).join('')}
+  ${(typeof MENU !== 'undefined' ? MENU : [[null, TELAS.map(t => t[0])]]).map(([g, ids]) => (g ? `<div class="navg">${g}</div>` : '') + ids.map(id => TELAS.find(t => t[0] === id)).filter(Boolean).map(([id, nome]) => `<button data-a="ir" data-t="${id}" class="${S.tela === id ? 'on' : ''}"><span>${nome}</span>${id === 'conciliacao' && nPend ? `<span class="chip" style="background:#FBE9DC;color:#8A3F0C">${nPend}</span>` : ''}</button>`).join('')).join('')}
   <div style="margin-top:auto;padding:14px 12px 0" class="m">${esc(sessao?.user?.email || '')}<div style="display:flex;gap:8px;margin-top:8px"><button class="btn" data-a="atualizar" style="width:auto">Atualizar</button><button class="btn" data-a="sair" style="width:auto">Sair</button></div></div></nav>
   <main>${S.msg ? `<div class="${S.msg.er ? 'er' : 'ok'}" role="status">${esc(S.msg.t)}</div>` : ''}${corpo}</main></div>`;
 }
@@ -454,7 +460,8 @@ if (/type=recovery/.test(location.hash)) S.recuperar = true;
 let V2 = false, EX = {}, AN = [], INV = null, INV0 = null, D0 = null;
 S.empSel = '';        // '' = visão geral (as empresas lado a lado, sem misturar)
 Object.assign(S, { fMes: '', fAno: '', busca: '', fCartao: '', marc: new Set(), gav: null, menu: null, concNovo: new Set(), bSel: new Set(), bBusca: '', pag: 1 });
-TELAS.splice(3, 0, ['investidores', 'Sócios e investidores']);
+TELAS.splice(TELAS.findIndex(t => t[0] === 'financeiro'), 1, ['pagar', 'Contas a pagar'], ['receber', 'Contas a receber']);
+TELAS.splice(TELAS.findIndex(t => t[0] === 'receber') + 2, 0, ['investidores', 'Sócios e investidores']);
 TELAS.splice(TELAS.findIndex(t => t[0] === 'obras') + 1, 0, ['whatsapp', 'WhatsApp das obras']);
 TELAS.splice(TELAS.findIndex(t => t[0] === 'fechamento'), 0, ['relatorios', 'Relatórios']);
 
@@ -469,6 +476,7 @@ carregar = async function () {
   const dado = r => r.error ? null : r.data;
   V2 = !a.error; EX = V2 ? a.data.extra : {}; AN = V2 ? a.data.anexos : [];
   INV0 = INV = dado(b); ACO = dado(ac); MED = dado(md); CON = MED ? dado(ct) : null; REC = dado(rc); COM = dado(cm); REGRAS = dado(rg); ORD = dado(od); REL = dado(rl); RES = dado(c); CAD = dado(cd); UNI = dado(un); WPP = dado(wp); if (S.wChat) await carregarWmsg();
+  { const dv = await sb.rpc('erp_dividas'); DIV = dv.error ? null : dv.data; }
   if (S.cConta) { await carregarMeses(); if (S.cAba === 'mov') await carregarMovs(); }
   return true;
 };
@@ -514,7 +522,7 @@ function faixaFin() {           // escolha do mês pelo vencimento: anos em cima
   <div class="m" style="margin-top:8px">O número em cada mês é o que ainda está em aberto com vencimento nele; em vermelho quando há vencido. ✓ = tudo quitado.</div></section>`;
 }
 telaFinanceiro = function () {
-  const base = listaFin(), h = hoje(), sg = t => t.tipo === 'receber' ? 1 : -1;
+  const base = listaFin(), h = hoje(), sg = t => S.fTipo !== 'todos' ? 1 : t.tipo === 'receber' ? 1 : -1;
   const grupos = { vencidos: base.filter(vencido), hoje: base.filter(t => aberto(t) && t.vencimento === h), avencer: base.filter(t => aberto(t) && t.vencimento > h), pagos: base.filter(t => N(t.valor_baixado) > 0) };
   const ls = S.fCartao ? grupos[S.fCartao] : base;
   const tot = (a, f) => sum(a, f);
@@ -530,15 +538,15 @@ telaFinanceiro = function () {
       <button data-a="det" data-id="${x.id}">Ver detalhes</button>${vivo(x) ? `<button data-a="editar" data-id="${x.id}">Editar</button><button data-a="clonar" data-id="${x.id}">Clonar</button>` : ''}
       ${N(x.valor_baixado) > 0 ? `<button data-a="desfazer" data-id="${x.id}">Desfazer a baixa</button>` : ''}${vivo(x) && !N(x.valor_baixado) ? `<button class="d" data-a="cancelar" data-id="${x.id}">Cancelar</button>` : ''}</div>` : ''}</span></td></tr>`);
   const m = [...S.marc].map(i => D.titulos.find(t => t.id === i)).filter(Boolean);
-  return `<div class="barra" style="justify-content:space-between"><div><h1>Contas a pagar e receber <span class="m" style="font-size:.62em;font-weight:500">· ${S.fMes ? mesNome(S.fMes) : 'todos os meses'}</span></h1><div class="sub">A lista única de lançamentos. Obras, Comercial e Fechamento só leem daqui.</div></div>
-    <div class="barra"><button class="btn p" data-a="novo" data-t="pagar">+ Nova despesa</button><button class="btn az" data-a="novo" data-t="receber">+ Nova receita</button>${ORD ? `<button class="btn" data-a="ords">Ordens de pagamento${ordsEmp().filter(o => o.status === 'rascunho').length ? ' · ' + ordsEmp().filter(o => o.status === 'rascunho').length : ''}</button>` : ''}${REC ? `<button class="btn" data-a="recs">Recorrentes${REC.filter(r => r.ativa && (!S.empSel || r.empresa_id === S.empSel)).length ? ' · ' + REC.filter(r => r.ativa && (!S.empSel || r.empresa_id === S.empSel)).length : ''}</button>` : ''}<button class="btn" data-a="csv">Exportar</button><button class="btn" data-a="imprimir">Imprimir</button></div></div>
+  return `<div class="barra" style="justify-content:space-between"><div><h1>${S.fTipo === 'receber' ? 'Contas a receber' : S.fTipo === 'pagar' ? 'Contas a pagar' : 'Lançamentos (pagar e receber)'} <span class="m" style="font-size:.62em;font-weight:500">· ${S.fMes ? mesNome(S.fMes) : 'todos os meses'}</span></h1><div class="sub">${S.fTipo === 'receber' ? 'O que a empresa tem a receber: vendas, contratos, aportes e outros. As contas a pagar ficam em outra tela.' : S.fTipo === 'pagar' ? 'O que a empresa tem a pagar: fornecedores, mão de obra, impostos, repasses. As contas a receber ficam em outra tela.' : 'A lista única de lançamentos.'}</div></div>
+    <div class="barra">${S.fTipo !== 'receber' ? '<button class="btn p" data-a="novo" data-t="pagar">+ Nova conta a pagar</button>' : ''}${S.fTipo !== 'pagar' ? '<button class="btn az" data-a="novo" data-t="receber">+ Nova conta a receber</button>' : ''}${ORD && S.fTipo !== 'receber' ? `<button class="btn" data-a="ords">Ordens de pagamento${ordsEmp().filter(o => o.status === 'rascunho').length ? ' · ' + ordsEmp().filter(o => o.status === 'rascunho').length : ''}</button>` : ''}${REC ? `<button class="btn" data-a="recs">Recorrentes${REC.filter(r => r.ativa && (!S.empSel || r.empresa_id === S.empSel)).length ? ' · ' + REC.filter(r => r.ativa && (!S.empSel || r.empresa_id === S.empSel)).length : ''}</button>` : ''}<button class="btn" data-a="csv">Exportar</button><button class="btn" data-a="imprimir">Imprimir</button></div></div>
   ${avisoV2()}
-  <div class="barra">${[['todos', 'Tudo'], ['pagar', 'A pagar'], ['receber', 'A receber']].map(([v, n]) => `<button class="seg ${S.fTipo === v ? 'on' : ''}" data-a="filtro" data-k="fTipo" data-v="${v}">${n}</button>`).join('')}
+  <div class="barra">${S.fTipo === 'todos' ? [['todos', 'Tudo'], ['pagar', 'A pagar'], ['receber', 'A receber']].map(([v, n]) => `<button class="seg ${S.fTipo === v ? 'on' : ''}" data-a="filtro" data-k="fTipo" data-v="${v}">${n}</button>`).join('') : ''}
     <input data-b="busca" value="${esc(S.busca)}" placeholder="Pesquisar descrição, pessoa, obra, valor" style="flex:1 1 220px" aria-label="Pesquisar">
     <select data-s="fObra" aria-label="Obra"><option value="">Todas as obras</option>${D.obras.map(o => opt(o.id, o.nome, S.fObra)).join('')}</select>
     <select data-s="fStatus" aria-label="Situação">${[['', 'Ativos'], ['cancelado', 'Cancelados']].map(([v, n]) => opt(v, n, S.fStatus)).join('')}</select></div>
   ${faixaFin()}
-  <div class="res">${cart('vencidos', 'Vencidos', grupos.vencidos, t => sg(t) * resto(t), '#B3261E')}${cart('hoje', 'Vencem hoje', grupos.hoje, t => sg(t) * resto(t), '#16191D')}${cart('avencer', 'A vencer', grupos.avencer, t => sg(t) * resto(t), '#174A96')}${cart('pagos', 'Pagos / recebidos', grupos.pagos, t => sg(t) * N(t.valor_baixado), '#0B5E39')}${cart('', 'Total do período', base, t => sg(t) * N(t.valor), '#16191D')}</div>
+  <div class="res">${cart('vencidos', 'Vencidos', grupos.vencidos, t => sg(t) * resto(t), '#B3261E')}${cart('hoje', 'Vencem hoje', grupos.hoje, t => sg(t) * resto(t), '#16191D')}${cart('avencer', 'A vencer', grupos.avencer, t => sg(t) * resto(t), '#174A96')}${cart('pagos', S.fTipo === 'receber' ? 'Recebidos' : S.fTipo === 'pagar' ? 'Pagos' : 'Pagos / recebidos', grupos.pagos, t => sg(t) * N(t.valor_baixado), '#0B5E39')}${cart('', 'Total do período', base, t => sg(t) * N(t.valor), '#16191D')}</div>
   ${m.length ? `<div class="lote"><b>${m.length} selecionado${m.length > 1 ? 's' : ''}</b> · em aberto ${brl(sum(m.filter(aberto), resto))}
     <button class="btn sm" data-a="lote" data-k="adiar_dias" data-v="7">Adiar 7 dias</button><button class="btn sm" data-a="lote" data-k="adiar_dias" data-v="30">Adiar 30 dias</button>
     <input type="date" id="loteVenc" aria-label="Novo vencimento" style="padding:5px 8px"><button class="btn sm" data-a="loteVenc">Aplicar vencimento</button>
@@ -1446,7 +1454,9 @@ const nomeTela = () => (TELAS.find(t => t[0] === S.tela) || [])[1] || '';
 render = function () {
   if (!sessao || S.recuperar) { app.innerHTML = telaLogin(); return; }
   if (!D) { app.innerHTML = `<div class="login"><div class="er">${esc(S.msg?.t || 'Sem acesso')}</div><button class="btn" data-a="sair" style="margin-top:12px">Sair</button></div>`; S.msg = null; return; }
-  const T = { pontes: telaPontes, whatsapp: telaWhatsapp, inicio: telaInicio, financeiro: telaFinanceiro, conciliacao: telaConciliacao, investidores: telaInvestidores, relatorios: telaRelatorios, obras: telaObras, comercial: telaComercial, fechamento: telaFechamento, cadastros: telaCadastros };
+  if (S.tela === 'financeiro' && (S.fTipo === 'pagar' || S.fTipo === 'receber')) S.tela = S.fTipo;
+  if (S.tela === 'pagar' || S.tela === 'receber') { if (S.fTipo !== S.tela) { S.fTipo = S.tela; S.fCartao = ''; S.marc.clear(); } }
+  const T = { dividas: telaDividas, pagar: telaFinanceiro, receber: telaFinanceiro, pontes: telaPontes, whatsapp: telaWhatsapp, inicio: telaInicio, financeiro: telaFinanceiro, conciliacao: telaConciliacao, investidores: telaInvestidores, relatorios: telaRelatorios, obras: telaObras, comercial: telaComercial, fechamento: telaFechamento, cadastros: telaCadastros };
   const abertos = [...document.querySelectorAll('details[open]:not([data-pop])>summary')].map(s => s.textContent.replace(/ · \d+$/, ''));
   const foco = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.b, pos = foco ? document.activeElement.selectionStart : 0;
   // uma empresa por vez: D passa a ser só o recorte da empresa escolhida (Cadastros enxerga tudo)
@@ -1471,7 +1481,7 @@ render = function () {
 const abrirGav = (tipo, id) => { S.bGeral = ''; S.gav = { tipo, id }; S.menu = null; if (tipo === 'det') S.sel = id; render(); };
 Object.assign(A, {
   ir: async d => { S.tela = d.t; S.invExtrato = null; S.vendaExtrato = null; S.gav = null; S.menu = null; S.pag = 1; if (d.t === 'fechamento') await carregarPend(); render(); window.scrollTo(0, 0); },
-  abrir: d => { S.tela = 'financeiro'; S.fTipo = 'todos'; S.fObra = ''; S.fStatus = ''; S.fMes = ''; S.fCartao = ''; S.busca = ''; abrirGav('det', d.id); },
+  abrir: d => { const t0 = D.titulos.find(t => t.id === d.id); S.tela = t0 ? t0.tipo : 'pagar'; S.fTipo = S.tela; S.fObra = ''; S.fStatus = ''; S.fMes = ''; S.fCartao = ''; S.busca = ''; abrirGav('det', d.id); },
   sel: d => abrirGav('det', d.id), det: d => abrirGav('det', d.id), editar: d => abrirGav('editar', d.id), buscar: d => { S.bSel = new Set(); S.bBusca = ''; abrirGav('buscar', d.id); }, classVarias: d => abrirGav('classificar', d.id),
   novo: d => { S.novoTipo = d.t; abrirGav('novo', null); }, fechar: () => { S.gav = null; render(); },
   menu: d => { S.menu = S.menu === d.id ? null : d.id; render(); }, mais: () => { S.pag++; render(); },
@@ -1496,7 +1506,7 @@ Object.assign(A, {
     const antes = new Set(D.pessoas.map(p => p.id)); const r = await agir('pessoa', { nome: n, ...extra }, extra.documento ? `Cadastrada pela Receita: ${n}.` : 'Pessoa cadastrada.'); if (r) { S.novaPessoa = (D.pessoas.find(p => !antes.has(p.id)) || {}).id; render(); } },
   emp: async d => { S.empSel = d.e; if (d.e) S.emp = d.e; S.cConta = null; S.fObra = ''; S.marc = new Set(); S.gav = null; S.menu = null; S.pag = 1; MOVS = null; if (d.e && S.tela === 'fechamento') await carregarPend(); render(); window.scrollTo(0, 0); },
   empPagar: d => { S.novoTipo = 'pagar'; S.preEmp = d.id; abrirGav('novo', null); },
-  invVer: d => { S.invVer = d.v; render(); }, invModo: d => { S.invModo = d.v; render(); }, invEnc: () => { S.invEnc = !S.invEnc; render(); },
+  invVer: d => { S.invVer = d.v; render(); }, dQuit: () => { S.dQuit = !S.dQuit; render(); }, invModo: d => { S.invModo = d.v; render(); }, invEnc: () => { S.invEnc = !S.invEnc; render(); },
   acoEncerrar: async d => { const { error } = await sb.rpc('erp_acordo_situacao', { p: { id: d.id, encerrado: !!d.v } }); if (!error) await carregar(); S.msg = error ? { er: 1, t: error.message } : { t: d.v ? 'Acordo encerrado.' : 'Acordo reaberto.' }; render(); }, partNova: () => { S.nAco = 1; abrirGav('acordo', null); },
   addAco: (d, el) => { S.nAco = (S.nAco || 1) + 1; el.closest('.card').querySelector('.pls').insertAdjacentHTML('beforeend', linhaAco()); },
   acoDividir: () => { const f = document.getElementById('fAcordo'), n = Number(document.getElementById('acoN').value), d0 = document.getElementById('acoD').value, a = ACO.acordos.find(x => x.id === (S.gav && S.gav.id));
@@ -1723,6 +1733,32 @@ async function atualizarSozinho(min) { if (lendo || !sessao || !D || document.hi
 document.addEventListener('visibilitychange', () => atualizarSozinho(15000));
 window.addEventListener('focus', () => atualizarSozinho(15000));
 setInterval(() => atualizarSozinho(90000), 30000);
+
+/* ---------- Dívidas: empréstimos, parcelamentos de impostos e IPTU parcelado ---------- */
+let DIV = null; S.dQuit = false;
+TELAS.splice(TELAS.findIndex(t => t[0] === 'receber') + 1, 0, ['dividas', 'Dívidas']);
+const MENU = [[null, ['inicio']], ['Financeiro', ['pagar', 'receber', 'dividas', 'conciliacao', 'fechamento', 'relatorios']], ['Obras e vendas', ['obras', 'comercial', 'investidores']], ['Entradas automáticas', ['whatsapp', 'pontes']], ['Configuração', ['cadastros']]];
+function telaDividas() {
+  if (!DIV) return '<h1>Dívidas</h1><div class="al">Esta tela depende da atualização 0040 do banco.</div>';
+  const h = hoje(), todas = DIV.dividas.filter(d => !S.empSel || d.empresa_id === S.empSel), ver = todas.filter(d => S.dQuit || d.ativa), nQ = todas.filter(d => !d.ativa).length, at = todas.filter(d => d.ativa);
+  const semParc = d => !N(d.abertas) && N(d.saldo_devedor) > 0.005, TP = { emprestimo: 'Empréstimos e financiamentos', parcelamento_tributo: 'Parcelamentos de impostos (Receita Federal)', imposto_taxa: 'IPTU e taxas parcelados' };
+  const k = (nome, v, sub, cor) => `<button><div class="k">${nome}</div><div class="v" style="color:${cor || '#16191D'}">${brl(v)}</div><div class="m">${sub}</div></button>`;
+  const linha = d => { const ps = DIV.parcelas.filter(p => p.divida_id === d.id), tot = N(d.pagas) + N(d.abertas), pct = tot ? 100 * N(d.pagas) / tot : 0;
+    return `<div class="dv"><div class="barra" style="justify-content:space-between;align-items:flex-start;gap:12px"><div style="min-width:0;flex:1 1 300px"><b>${esc(d.descricao)}</b>${d.ativa ? '' : ' <span class="selo" style="background:#EEF0F2;color:#4A5560">quitada</span>'}${N(d.vencidas) ? ` <span class="selo q" style="background:#FCE8E6;color:#A32020">${d.vencidas} vencida${d.vencidas > 1 ? 's' : ''}</span>` : ''}
+        <div class="m">${esc(d.credor)}${d.contrato ? ' · contrato ' + esc(d.contrato) : ''}${d.obra ? ' · ' + esc(d.obra) : ''}${d.valor_original ? ' · valor original ' + brl(d.valor_original) : ''}</div>${d.taxa ? `<div class="m">${esc(d.taxa)}</div>` : ''}</div>
+      <div class="dvn">${tot ? `<div><span class="m">Parcelas</span><b>${d.pagas} de ${tot}</b></div>` : ''}${d.parcela_valor ? `<div><span class="m">Parcela</span><b>${brl(d.parcela_valor)}</b></div>` : ''}<div><span class="m">Já pago</span><b style="color:#0B5E39">${brl(d.total_pago)}</b></div>
+        <div><span class="m">${semParc(d) ? 'Saldo informado' : 'Em aberto'}</span><b style="color:#B3261E">${brl(semParc(d) ? d.saldo_devedor : d.total_aberto)}</b>${semParc(d) && d.saldo_em ? `<span class="m">em ${dt(d.saldo_em)}</span>` : ''}</div>
+        ${d.proximo ? `<div><span class="m">Próxima</span><b style="color:${d.proximo < h ? '#B3261E' : '#16191D'}">${dt(d.proximo)}</b></div>` : ''}${d.ultimo && N(d.abertas) ? `<div><span class="m">Termina</span><b>${dt(d.ultimo)}</b></div>` : ''}</div></div>
+      ${tot ? `<div class="gbar" style="height:6px"><span style="width:${pct}%;background:#1B6E3C"></span></div>` : ''}
+      <details><summary>${esc(d.descricao)} · parcelas e observações (${ps.length})</summary>${d.observacao ? `<div class="m" style="margin:8px 0">${esc(d.observacao)}</div>` : ''}
+        ${tabela(['Venc.', 'Parcela', '>Valor', '>Pago', 'Situação'], ps.map(p => `<tr class="${p.status !== 'pago' && p.vencimento < h ? 'venc' : ''}"><td>${dt(p.vencimento)}</td><td><button class="lk" data-a="det" data-id="${p.id}">${esc(p.descricao)}</button></td><td class="r">${brl(p.valor)}</td><td class="r">${brl(p.valor_baixado)}</td><td>${chip(p.status === 'pago' ? 'Pago' : p.vencimento < h ? 'Vencido' : 'Aberto')}</td></tr>`), 'Esta dívida não tem parcelas lançadas.')}</details></div>`; };
+  const grupos = Object.keys(TP).concat(['outro']).map(t => { const ds = ver.filter(d => t === 'outro' ? !TP[d.tipo] : d.tipo === t); if (!ds.length) return '';
+    return `<section class="card"><div class="barra" style="justify-content:space-between"><h2 style="margin:0">${TP[t] || 'Outras'} · ${ds.length}</h2><span class="m">em aberto <b>${brl(sum(ds, d => N(d.total_aberto) + (semParc(d) ? N(d.saldo_devedor) : 0)))}</b></span></div>${ds.map(linha).join('')}</section>`; }).join('');
+  return `<h1>Dívidas</h1><div class="sub">Empréstimos, parcelamentos de impostos e IPTU parcelado. Cada parcela também aparece em Contas a pagar e é quitada pela conciliação.</div>
+  <div class="res">${k('Em aberto (parcelas)', sum(at, d => d.total_aberto), `${sum(at, d => N(d.abertas))} parcelas a pagar`, '#B3261E')}${k('Saldo sem parcelas', sum(at.filter(semParc), d => d.saldo_devedor), 'crédito rotativo e dívidas sem prazo')}${k('Vencido', sum(at, d => d.total_vencido), `${sum(at, d => N(d.vencidas))} parcela(s) atrasada(s)`, sum(at, d => N(d.total_vencido)) ? '#B3261E' : '#0B5E39')}${k('Vence em 30 dias', sum(at, d => d.prox30), 'para separar no caixa', '#174A96')}${k('Já pago', sum(todas, d => d.total_pago), 'desde jan/2025', '#0B5E39')}</div>
+  ${nQ ? `<div class="barra"><button class="seg ${S.dQuit ? 'on' : ''}" data-a="dQuit">${S.dQuit ? 'Esconder' : 'Mostrar'} quitadas (${nQ})</button></div>` : ''}
+  ${grupos || '<div class="card m">Nenhuma dívida cadastrada nesta empresa.</div>'}`;
+}
 
 (async () => { const { data } = await sb.auth.getSession(); sessao = data.session; if (sessao) await carregar(); render(); })();
 </script>
