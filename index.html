@@ -459,7 +459,7 @@ if (/type=recovery/.test(location.hash)) S.recuperar = true;
 // Financeiro com detalhes/edição/lote, conciliação lado a lado, investidores.
 let V2 = false, EX = {}, AN = [], INV = null, INV0 = null, D0 = null;
 S.empSel = '';        // '' = visão geral (as empresas lado a lado, sem misturar)
-Object.assign(S, { fMes: '', fAno: '', busca: '', fCartao: '', marc: new Set(), gav: null, menu: null, concNovo: new Set(), bSel: new Set(), bBusca: '', pag: 1 });
+Object.assign(S, { fDe: '', fAte: '', fMes: '', fAno: '', busca: '', fCartao: '', marc: new Set(), gav: null, menu: null, concNovo: new Set(), bSel: new Set(), bBusca: '', pag: 1 });
 TELAS.splice(TELAS.findIndex(t => t[0] === 'financeiro'), 1, ['pagar', 'Contas a pagar'], ['receber', 'Contas a receber']);
 TELAS.splice(TELAS.findIndex(t => t[0] === 'receber') + 2, 0, ['investidores', 'Sócios e investidores']);
 TELAS.splice(TELAS.findIndex(t => t[0] === 'obras') + 1, 0, ['whatsapp', 'WhatsApp das obras']);
@@ -501,25 +501,31 @@ const mesMais = (m, d) => { const x = new Date(m + '-15'); x.setMonth(x.getMonth
 const avisoV2 = () => V2 ? '' : '<div class="al">Parcelar, editar, ações em lote, clonar e anexos dependem da atualização 0009 do banco, ainda não aplicada na nuvem. O restante funciona normalmente.</div>';
 
 // ---------------------------------------------------------------- Financeiro
+const anoFin = () => S.fMes ? S.fMes.slice(0, 4) : S.fAno || hoje().slice(0, 4);
+const periodoFin = () => S.fDe || S.fAte ? `${S.fDe ? 'de ' + dt(S.fDe) : 'até'}${S.fAte ? (S.fDe ? ' a ' : ' ') + dt(S.fAte) : ' em diante'}` : S.fMes ? mesNome(S.fMes) : S.fAno === '*' ? 'todos os anos' : 'ano de ' + anoFin();
+const noPeriodo = t => S.fDe || S.fAte ? (!S.fDe || t.vencimento >= S.fDe) && (!S.fAte || t.vencimento <= S.fAte) : S.fMes ? t.vencimento.startsWith(S.fMes) : S.fAno === '*' || t.vencimento.startsWith(anoFin());
 function listaFin(semMes) {
   const ob = S.fObra || null, q = S.busca.trim().toLowerCase();
   return D.titulos.filter(t => (S.fTipo === 'todos' || t.tipo === S.fTipo) && (!ob || (t.rateio || []).some(r => r.obra_id === ob))
-    && (S.fStatus === 'cancelado' ? !vivo(t) : vivo(t)) && (semMes || !S.fMes || t.vencimento.startsWith(S.fMes))
+    && (S.fStatus === 'cancelado' ? !vivo(t) : vivo(t)) && (semMes || noPeriodo(t))
     && (!q || [t.descricao, t.pessoa, ...(t.rateio || []).flatMap(r => [r.obra, r.cat_nome]), String(t.valor).replace('.', ',')].join(' ').toLowerCase().includes(q)));
 }
 function faixaFin() {           // escolha do mês pelo vencimento: anos em cima, 12 meses embaixo, com o que está em aberto em cada um
   const pm = {}; listaFin(true).forEach(t => { const k = t.vencimento.slice(0, 7), o = pm[k] = pm[k] || { n: 0, ab: 0, vc: 0 }; o.n++; if (aberto(t)) o.ab++; if (vencido(t)) o.vc++; });
   const hj = hoje().slice(0, 7), anos = [...new Set([...Object.keys(pm), hj].map(k => k.slice(0, 4)))].sort();
-  const ano = S.fMes ? S.fMes.slice(0, 4) : (S.fAno && anos.includes(S.fAno) ? S.fAno : hj.slice(0, 4));
+  const ano = S.fAno === '*' && !S.fMes ? '' : anoFin(), per = !!(S.fDe || S.fAte), anoM = ano || hj.slice(0, 4);
   const pa = a => Object.entries(pm).filter(([k]) => k.startsWith(a)).reduce((n, [, v]) => n + v.ab, 0);
-  return `<section class="card" style="padding:12px 14px"><div class="mfx" role="group" aria-label="Mês de vencimento"><button class="mm tudo ${S.fMes ? '' : 'on'}" data-a="fMesSel" data-m="">Todos os meses</button>
-    ${anos.map(a => `<button class="mm ano ${a === ano ? 'at' : ''}" data-a="fAno" data-v="${a}">${a}${pa(a) ? `<span class="bd">${pa(a)}</span>` : ''}</button>`).join('')}
-    ${S.fMes !== hj ? `<button class="btn sm" data-a="fMesSel" data-m="${hj}" style="margin-left:auto">Ir para o mês atual · ${MESES[hj.slice(5) - 1]}/${hj.slice(2, 4)}</button>` : ''}</div>
+  return `<section class="card" style="padding:12px 14px"><div class="mfx" role="group" aria-label="Mês de vencimento"><button class="mm tudo ${!per && !S.fMes && ano ? 'on' : ''}" data-a="fAnoTodo" title="Tudo que vence em ${anoM}">Todos os meses de ${anoM}</button>
+    ${anos.map(a => `<button class="mm ano ${!per && a === ano ? 'at' : ''}" data-a="fAno" data-v="${a}">${a}${pa(a) ? `<span class="bd">${pa(a)}</span>` : ''}</button>`).join('')}
+    <button class="mm ${!per && !S.fMes && !ano ? 'on' : ''}" data-a="fAno" data-v="*">Todos os anos</button>
+    ${S.fMes !== hj || per ? `<button class="btn sm" data-a="fMesSel" data-m="${hj}" style="margin-left:auto">Ir para o mês atual · ${MESES[hj.slice(5) - 1]}/${hj.slice(2, 4)}</button>` : ''}</div>
   <div class="mfx" style="margin-top:8px"><button class="btn sm" data-a="mes" data-d="-1" aria-label="Mês anterior">‹</button>
-    ${MESES.map((n, i) => { const k = ano + '-' + String(i + 1).padStart(2, '0'), x = pm[k];
-      return `<button class="mm ${S.fMes === k ? 'on' : ''} ${x ? '' : 'vz'}" data-a="fMesSel" data-m="${k}" title="${mesNome(k)}${x ? ` · ${x.n} lançamento${x.n > 1 ? 's' : ''}${x.ab ? ` · ${x.ab} em aberto` : ''}${x.vc ? ` · ${x.vc} vencido${x.vc > 1 ? 's' : ''}` : ''}` : ' · sem lançamento'}">${n}${x && x.ab ? `<span class="bd${x.vc ? ' vc' : ''}">${x.ab}</span>` : x ? '<span class="bd ok">✓</span>' : '<span class="bd nd">—</span>'}</button>`; }).join('')}
+    ${MESES.map((n, i) => { const k = anoM + '-' + String(i + 1).padStart(2, '0'), x = pm[k];
+      return `<button class="mm ${!per && S.fMes === k ? 'on' : ''} ${x ? '' : 'vz'}" data-a="fMesSel" data-m="${k}" title="${mesNome(k)}${x ? ` · ${x.n} lançamento${x.n > 1 ? 's' : ''}${x.ab ? ` · ${x.ab} em aberto` : ''}${x.vc ? ` · ${x.vc} vencido${x.vc > 1 ? 's' : ''}` : ''}` : ' · sem lançamento'}">${n}${x && x.ab ? `<span class="bd${x.vc ? ' vc' : ''}">${x.ab}</span>` : x ? '<span class="bd ok">✓</span>' : '<span class="bd nd">—</span>'}</button>`; }).join('')}
     <button class="btn sm" data-a="mes" data-d="1" aria-label="Próximo mês">›</button></div>
-  <div class="m" style="margin-top:8px">O número em cada mês é o que ainda está em aberto com vencimento nele; em vermelho quando há vencido. ✓ = tudo quitado.</div></section>`;
+  <div class="mfx" style="margin-top:10px;align-items:center;gap:8px"><b style="font-size:13px">Período específico</b><label class="m">de <input type="date" data-s="fDe" value="${S.fDe}" aria-label="Vencimento a partir de"></label><label class="m">até <input type="date" data-s="fAte" value="${S.fAte}" aria-label="Vencimento até"></label>
+    ${[['Últimos 30 dias', -30, 0], ['Próximos 30 dias', 0, 30], ['Próximos 90 dias', 0, 90]].map(([n, a, b]) => `<button class="btn sm" data-a="fPer" data-de="${a}" data-ate="${b}">${n}</button>`).join('')}${per ? '<button class="btn sm" data-a="fPerLimpa">Limpar período</button>' : ''}</div>
+  <div class="m" style="margin-top:8px">${per ? 'Mostrando só o período escolhido (pelo vencimento); os meses acima ficam desligados até limpar o período. ' : ''}O número em cada mês é o que ainda está em aberto com vencimento nele; em vermelho quando há vencido. ✓ = tudo quitado.</div></section>`;
 }
 telaFinanceiro = function () {
   const base = listaFin(), h = hoje(), sg = t => S.fTipo !== 'todos' ? 1 : t.tipo === 'receber' ? 1 : -1;
@@ -538,7 +544,7 @@ telaFinanceiro = function () {
       <button data-a="det" data-id="${x.id}">Ver detalhes</button>${vivo(x) ? `<button data-a="editar" data-id="${x.id}">Editar</button><button data-a="clonar" data-id="${x.id}">Clonar</button>` : ''}
       ${N(x.valor_baixado) > 0 ? `<button data-a="desfazer" data-id="${x.id}">Desfazer a baixa</button>` : ''}${vivo(x) && !N(x.valor_baixado) ? `<button class="d" data-a="cancelar" data-id="${x.id}">Cancelar</button>` : ''}</div>` : ''}</span></td></tr>`);
   const m = [...S.marc].map(i => D.titulos.find(t => t.id === i)).filter(Boolean);
-  return `<div class="barra" style="justify-content:space-between"><div><h1>${S.fTipo === 'receber' ? 'Contas a receber' : S.fTipo === 'pagar' ? 'Contas a pagar' : 'Lançamentos (pagar e receber)'} <span class="m" style="font-size:.62em;font-weight:500">· ${S.fMes ? mesNome(S.fMes) : 'todos os meses'}</span></h1><div class="sub">${S.fTipo === 'receber' ? 'O que a empresa tem a receber: vendas, contratos, aportes e outros. As contas a pagar ficam em outra tela.' : S.fTipo === 'pagar' ? 'O que a empresa tem a pagar: fornecedores, mão de obra, impostos, repasses. As contas a receber ficam em outra tela.' : 'A lista única de lançamentos.'}</div></div>
+  return `<div class="barra" style="justify-content:space-between"><div><h1>${S.fTipo === 'receber' ? 'Contas a receber' : S.fTipo === 'pagar' ? 'Contas a pagar' : 'Lançamentos (pagar e receber)'} <span class="m" style="font-size:.62em;font-weight:500">· ${periodoFin()}</span></h1><div class="sub">${S.fTipo === 'receber' ? 'O que a empresa tem a receber: vendas, contratos, aportes e outros. As contas a pagar ficam em outra tela.' : S.fTipo === 'pagar' ? 'O que a empresa tem a pagar: fornecedores, mão de obra, impostos, repasses. As contas a receber ficam em outra tela.' : 'A lista única de lançamentos.'}</div></div>
     <div class="barra">${S.fTipo !== 'receber' ? '<button class="btn p" data-a="novo" data-t="pagar">+ Nova conta a pagar</button>' : ''}${S.fTipo !== 'pagar' ? '<button class="btn az" data-a="novo" data-t="receber">+ Nova conta a receber</button>' : ''}${ORD && S.fTipo !== 'receber' ? `<button class="btn" data-a="ords">Ordens de pagamento${ordsEmp().filter(o => o.status === 'rascunho').length ? ' · ' + ordsEmp().filter(o => o.status === 'rascunho').length : ''}</button>` : ''}${REC ? `<button class="btn" data-a="recs">Recorrentes${REC.filter(r => r.ativa && (!S.empSel || r.empresa_id === S.empSel)).length ? ' · ' + REC.filter(r => r.ativa && (!S.empSel || r.empresa_id === S.empSel)).length : ''}</button>` : ''}<button class="btn" data-a="csv">Exportar</button><button class="btn" data-a="imprimir">Imprimir</button></div></div>
   ${avisoV2()}
   <div class="barra">${S.fTipo === 'todos' ? [['todos', 'Tudo'], ['pagar', 'A pagar'], ['receber', 'A receber']].map(([v, n]) => `<button class="seg ${S.fTipo === v ? 'on' : ''}" data-a="filtro" data-k="fTipo" data-v="${v}">${n}</button>`).join('') : ''}
@@ -1481,14 +1487,17 @@ render = function () {
 const abrirGav = (tipo, id) => { S.bGeral = ''; S.gav = { tipo, id }; S.menu = null; if (tipo === 'det') S.sel = id; render(); };
 Object.assign(A, {
   ir: async d => { S.tela = d.t; S.invExtrato = null; S.vendaExtrato = null; S.gav = null; S.menu = null; S.pag = 1; if (d.t === 'fechamento') await carregarPend(); render(); window.scrollTo(0, 0); },
-  abrir: d => { const t0 = D.titulos.find(t => t.id === d.id); S.tela = t0 ? t0.tipo : 'pagar'; S.fTipo = S.tela; S.fObra = ''; S.fStatus = ''; S.fMes = ''; S.fCartao = ''; S.busca = ''; abrirGav('det', d.id); },
+  abrir: d => { const t0 = D.titulos.find(t => t.id === d.id); S.tela = t0 ? t0.tipo : 'pagar'; S.fTipo = S.tela; S.fObra = ''; S.fStatus = ''; S.fMes = ''; S.fAno = '*'; S.fDe = S.fAte = ''; S.fCartao = ''; S.busca = ''; abrirGav('det', d.id); },
   sel: d => abrirGav('det', d.id), det: d => abrirGav('det', d.id), editar: d => abrirGav('editar', d.id), buscar: d => { S.bSel = new Set(); S.bBusca = ''; abrirGav('buscar', d.id); }, classVarias: d => abrirGav('classificar', d.id),
   novo: d => { S.novoTipo = d.t; abrirGav('novo', null); }, fechar: () => { S.gav = null; render(); },
   menu: d => { S.menu = S.menu === d.id ? null : d.id; render(); }, mais: () => { S.pag++; render(); },
   cartao: d => { S.fCartao = d.k; S.pag = 1; render(); },
-  mes: d => { const k = Number(d.d); S.fMes = k === 0 ? (S.fMes ? '' : hoje().slice(0, 7)) : S.fMes ? mesMais(S.fMes, k) : (S.fAno || hoje().slice(0, 4)) + (k > 0 ? '-01' : '-12'); if (S.fMes) S.fAno = S.fMes.slice(0, 4); S.pag = 1; render(); },
-  fMesSel: d => { S.fMes = d.m === S.fMes ? '' : d.m; if (S.fMes) S.fAno = S.fMes.slice(0, 4); S.pag = 1; S.marc = new Set(); render(); },
-  fAno: d => { S.fAno = d.v; if (S.fMes) { S.fMes = d.v + S.fMes.slice(4); S.pag = 1; } render(); },
+  mes: d => { const k = Number(d.d); S.fDe = S.fAte = ''; S.fMes = k === 0 ? (S.fMes ? '' : hoje().slice(0, 7)) : S.fMes ? mesMais(S.fMes, k) : (S.fAno && S.fAno !== '*' ? S.fAno : hoje().slice(0, 4)) + (k > 0 ? '-01' : '-12'); if (S.fMes) S.fAno = S.fMes.slice(0, 4); S.pag = 1; render(); },
+  fMesSel: d => { S.fMes = d.m === S.fMes && !(S.fDe || S.fAte) ? '' : d.m; S.fDe = S.fAte = ''; if (S.fMes) S.fAno = S.fMes.slice(0, 4); S.pag = 1; S.marc = new Set(); render(); },
+  fAno: d => { S.fAno = d.v; S.fDe = S.fAte = ''; S.fMes = d.v === '*' || !S.fMes ? '' : d.v + S.fMes.slice(4); S.pag = 1; S.marc = new Set(); render(); },
+  fAnoTodo: () => { S.fAno = S.fMes ? S.fMes.slice(0, 4) : S.fAno && S.fAno !== '*' ? S.fAno : hoje().slice(0, 4); S.fMes = ''; S.fDe = S.fAte = ''; S.pag = 1; S.marc = new Set(); render(); },
+  fPer: d => { const dia = n => { const x = new Date(hoje() + 'T12:00:00'); x.setDate(x.getDate() + Number(n)); return x.toISOString().slice(0, 10); }; S.fDe = dia(d.de); S.fAte = dia(d.ate); S.pag = 1; S.marc = new Set(); render(); },
+  fPerLimpa: () => { S.fDe = S.fAte = ''; S.pag = 1; render(); },
   marca: (d, el) => { el.checked ? S.marc.add(d.id) : S.marc.delete(d.id); render(); },
   marcaTudo: (d, el) => { const ls = S.fCartao ? null : listaFin(); (ls || listaFin()).forEach(t => el.checked ? S.marc.add(t.id) : S.marc.delete(t.id)); render(); },
   desmarcar: () => { S.marc = new Set(); render(); },
