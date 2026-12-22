@@ -131,6 +131,9 @@ td.r,th.r{white-space:nowrap}.btn{white-space:nowrap}
   select,input{max-width:100%}
   .seg{padding:8px 10px}
 }
+
+/* usuário de visualização: esconde os botões de lançar e alterar (o banco também recusa) */
+.so-leitura .btn.p,.so-leitura .btn.az,.so-leitura .mn,.so-leitura .lote,.so-leitura [data-a=partNova],.so-leitura [data-a=acordoEditar],.so-leitura [data-a=acoEncerrar],.so-leitura [data-a=cadEditar],.so-leitura [data-a=empTirar],.so-leitura [data-a=empPor],.so-leitura [data-a=orcEditar],.so-leitura [data-a=btgAutorizar],.so-leitura [data-a=btgBuscar]{display:none!important}
 </style>
 </head>
 <body>
@@ -194,12 +197,14 @@ async function carregarPend() {
 
 // ---------- telas
 function telaLogin() {
+  if (S.recuperar) return `<div class="login"><div class="card"><h1>ERP Marcos</h1><div class="sub" style="margin-bottom:16px">Crie uma senha nova.</div>${S.msg ? `<div class="${S.msg.er ? 'er' : 'ok'}" style="margin-bottom:12px">${esc(S.msg.t)}</div>` : ''}<form data-f="novaSenha"><label>Nova senha (mínimo 8 caracteres)<input name="senha" type="password" autocomplete="new-password" minlength="8" required></label><button class="btn p">Salvar e entrar</button></form></div></div>`;
   return `<div class="login"><div class="card"><h1>ERP Marcos</h1><div class="sub" style="margin-bottom:16px">Entre com o e-mail autorizado.</div>
   ${S.msg ? `<div class="${S.msg.er ? 'er' : 'ok'}" style="margin-bottom:12px">${esc(S.msg.t)}</div>` : ''}
   <form data-f="login"><label>E-mail<input name="email" type="email" autocomplete="username" required></label>
   <label>Senha<input name="senha" type="password" autocomplete="current-password" minlength="8" required></label>
   <button class="btn p" name="modo" value="entrar">Entrar</button>
-  <button class="btn" name="modo" value="criar">Primeiro acesso: criar minha senha</button></form>
+  <button class="btn" name="modo" value="criar">Primeiro acesso: criar minha senha</button>
+  <button class="lk" name="modo" value="esqueci" formnovalidate style="margin-top:4px">Esqueci minha senha</button></form>
   <div class="m" style="margin-top:12px">No primeiro acesso você recebe um e-mail de confirmação. Clique no link dele (a página que abrir pode dar erro, é normal) e depois entre aqui.</div></div></div>`;
 }
 const TELAS = [['inicio', 'Início'], ['financeiro', 'Contas a pagar e receber'], ['conciliacao', 'Conciliação'], ['obras', 'Obras'], ['comercial', 'Comercial'], ['fechamento', 'Fechamento do mês'], ['cadastros', 'Cadastros']];
@@ -363,7 +368,7 @@ function telaCadastros() {
 }
 
 function render() {
-  if (!sessao) { app.innerHTML = telaLogin(); return; }
+  if (!sessao || S.recuperar) { app.innerHTML = telaLogin(); return; }
   if (!D) { app.innerHTML = `<div class="login"><div class="er">${esc(S.msg?.t || 'Sem acesso')}</div><button class="btn" data-a="sair" style="margin-top:12px">Sair</button></div>`; return; }
   const T = { inicio: telaInicio, financeiro: telaFinanceiro, conciliacao: telaConciliacao, obras: telaObras, comercial: telaComercial, fechamento: telaFechamento, cadastros: telaCadastros };
   const abertos = [...document.querySelectorAll('main details[open]>summary')].map(s => s.textContent.replace(/ · \d+$/, ''));
@@ -402,8 +407,11 @@ function parseOFX(t) {
   return out;
 }
 const F = {
+  novaSenha: async f => { const r = await sb.auth.updateUser({ password: f.senha }); if (r.error) { S.msg = { er: 1, t: r.error.message }; return render(); } S.recuperar = false; history.replaceState(null, '', location.pathname); const g = await sb.auth.getSession(); sessao = g.data.session; S.msg = { t: 'Senha nova salva.' }; if (sessao) await carregar(); render(); },
   login: async (f, form, ev) => {
     const criar = ev.submitter && ev.submitter.value === 'criar';
+    if (ev.submitter && ev.submitter.value === 'esqueci') { if (!f.email) { S.msg = { er: 1, t: 'Escreva o seu e-mail e clique de novo em "Esqueci minha senha".' }; return render(); }
+      const q = await sb.auth.resetPasswordForEmail(f.email, { redirectTo: location.origin + location.pathname }); S.msg = q.error ? { er: 1, t: q.error.message } : { t: 'Se esse e-mail é autorizado, enviamos um link para criar uma senha nova. Abra o link neste mesmo aparelho.' }; return render(); }
     const r = criar ? await sb.auth.signUp({ email: f.email, password: f.senha }) : await sb.auth.signInWithPassword({ email: f.email, password: f.senha });
     if (r.error) { S.msg = { er: 1, t: /confirm/i.test(r.error.message) ? 'Confirme o e-mail pelo link que enviamos e tente de novo.' : /invalid/i.test(r.error.message) ? 'E-mail ou senha não conferem.' : r.error.message }; return render(); }
     if (criar && !r.data.session) { S.msg = { t: 'Enviamos um e-mail de confirmação. Clique no link e depois entre aqui com a senha que você criou.' }; return render(); }
@@ -439,6 +447,8 @@ const F = {
 document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (el && A[el.dataset.a]) A[el.dataset.a](el.dataset, el); });
 document.addEventListener('submit', e => { const fm = e.target.closest('form[data-f]'); if (!fm) return; e.preventDefault(); F[fm.dataset.f](Object.fromEntries(new FormData(fm)), fm, e); });
 document.addEventListener('change', async e => { const k = e.target.dataset && e.target.dataset.s; if (!k) return; S[k] = e.target.value; if (k === 'mes') await carregarPend(); render(); });
+if (sb.auth.onAuthStateChange) sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { S.recuperar = true; render(); } });
+if (/type=recovery/.test(location.hash)) S.recuperar = true;
 // ====================================================================== v2
 // Financeiro com detalhes/edição/lote, conciliação lado a lado, investidores.
 let V2 = false, EX = {}, AN = [], INV = null, INV0 = null, D0 = null;
@@ -1434,7 +1444,7 @@ function cartoesEmpresas(titulo, sub) {
 const nomeTela = () => (TELAS.find(t => t[0] === S.tela) || [])[1] || '';
 // ---------------------------------------------------------------- render e ações
 render = function () {
-  if (!sessao) { app.innerHTML = telaLogin(); return; }
+  if (!sessao || S.recuperar) { app.innerHTML = telaLogin(); return; }
   if (!D) { app.innerHTML = `<div class="login"><div class="er">${esc(S.msg?.t || 'Sem acesso')}</div><button class="btn" data-a="sair" style="margin-top:12px">Sair</button></div>`; S.msg = null; return; }
   const T = { pontes: telaPontes, whatsapp: telaWhatsapp, inicio: telaInicio, financeiro: telaFinanceiro, conciliacao: telaConciliacao, investidores: telaInvestidores, relatorios: telaRelatorios, obras: telaObras, comercial: telaComercial, fechamento: telaFechamento, cadastros: telaCadastros };
   const abertos = [...document.querySelectorAll('details[open]:not([data-pop])>summary')].map(s => s.textContent.replace(/ · \d+$/, ''));
@@ -1448,7 +1458,8 @@ render = function () {
   // deu erro: guarda o que estava digitado para devolver depois de redesenhar
   const digitado = msg && msg.er ? [...document.querySelectorAll('form[data-f]')].map(f => [f.dataset.f, f.querySelector('[name=titulo],[name=movimento],[name=participacao]')?.value || '', [...f.elements].map(e => e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value)]) : [];
   if (g) S.msg = null;
-  app.innerHTML = layout(barraEmpresa() + (D0 && !geral ? `<div class="empbar" style="margin:8px 0 14px"><input data-b="bGeral" value="${esc(S.bGeral)}" placeholder="Buscar pessoa, lançamento, obra ou venda…" aria-label="Busca geral" style="width:100%">${buscaGeral()}</div>` : '') + corpo) + g;
+  const soLer = !!(D0 && D0.usuario && D0.usuario.papel === 'leitura'); document.body.classList.toggle('so-leitura', soLer);
+  app.innerHTML = layout((soLer ? '<div class="al" style="padding:8px 12px">Você está em modo de visualização: dá para ver tudo, mas não para lançar nem alterar.</div>' : '') + barraEmpresa() + (D0 && !geral ? `<div class="empbar" style="margin:8px 0 14px"><input data-b="bGeral" value="${esc(S.bGeral)}" placeholder="Buscar pessoa, lançamento, obra ou venda…" aria-label="Busca geral" style="width:100%">${buscaGeral()}</div>` : '') + corpo) + g;
   document.querySelectorAll('details>summary').forEach(s => { if (abertos.includes(s.textContent.replace(/ · \d+$/, ''))) s.parentElement.open = true; });
   digitado.forEach(([nome, chave, vals]) => { const f = [...document.querySelectorAll(`form[data-f="${nome}"]`)].find(x => (x.querySelector('[name=titulo],[name=movimento],[name=participacao]')?.value || '') === chave);
     if (!f || f.elements.length !== vals.length) return; [...f.elements].forEach((e, i) => { if (e.type === 'file' || e.type === 'hidden' || e.type === 'submit' || e.tagName === 'BUTTON') return; if (e.type === 'checkbox' || e.type === 'radio') e.checked = vals[i]; else e.value = vals[i]; }); });
